@@ -1,52 +1,29 @@
-name: Deploy to AWS
-
+name: Replace Peace I Seek once
 on:
   push:
     branches: [main]
-
-concurrency:
-  group: production
-  cancel-in-progress: false
-
+    paths: ['recordings/peace-i-seek-demo-master.mp3']
 permissions:
   contents: read
   id-token: write
-
+concurrency:
+  group: production
+  cancel-in-progress: false
 jobs:
-  deploy:
-    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+  replace:
+    if: github.event.before == '7e6fc092c5dee2308a88c8f5d3ba709e4b8fc9d3'
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
         with:
-          enable-cache: true
-      - run: uv sync --dev
-      - run: uv run pytest
-      - run: uv run python -m site_builder.build
+          persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
-      - name: Verify personal AWS account
-        shell: bash
-        run: |
-          actual_account="$(aws sts get-caller-identity --query Account --output text)"
-          if [[ "$actual_account" != "559681045665" || "${{ vars.AWS_ACCOUNT_ID }}" != "559681045665" ]]; then
-            echo "Refusing to deploy: expected personal AWS account 559681045665, got $actual_account."
-            exit 1
-          fi
-      - name: Ensure CDK is bootstrapped
-        run: >-
-          uv run npx --yes aws-cdk@2.1131.0 bootstrap
-          aws://${{ vars.AWS_ACCOUNT_ID }}/us-east-1
-          --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess
-      - name: Deploy site
-        run: >-
-          uv run npx --yes aws-cdk@2.1131.0 deploy HumbleChuckSite
-          --require-approval never
-          -c account=${{ vars.AWS_ACCOUNT_ID }}
-          -c region=us-east-1
-          -c enable_domain=${{ vars.ENABLE_DOMAIN || 'false' }}
-      - name: Upload the first demo once
-        run: uv run python scripts/seed_recording.py
+          allowed-account-ids: '559681045665'
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":"arn:aws:s3:::humblechuck-recordings-559681045665-us-east-1/tracks/peace-i-seek-take-6.m4a"}]}
+      - name: Check current version, conditionally write and verify
+        run: python3 scripts/replace_peace_once.py

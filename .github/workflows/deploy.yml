@@ -1,52 +1,42 @@
-name: Deploy to AWS
-
+name: All the Flowers recording maintenance
 on:
   push:
     branches: [main]
-
-concurrency:
-  group: production
-  cancel-in-progress: false
-
+    paths: ['.github/workflows/deploy.yml']
 permissions:
   contents: read
   id-token: write
-
+concurrency:
+  group: production
+  cancel-in-progress: false
 jobs:
-  deploy:
-    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+  recording:
+    if: github.event.before == '3946f6bb1d83293a15b16c807bef854b2bd7a2ed' && github.run_attempt == 1
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
         with:
-          enable-cache: true
-      - run: uv sync --dev
-      - run: uv run pytest
-      - run: uv run python -m site_builder.build
+          persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: Flowers-${{ github.run_id }}
           aws-region: us-east-1
-      - name: Verify personal AWS account
-        shell: bash
+          allowed-account-ids: '559681045665'
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":"arn:aws:s3:::humblechuck-recordings-559681045665-us-east-1/tracks/all-the-flowers.m4a"},{"Effect":"Allow","Action":["cloudformation:GetTemplate","cloudformation:DescribeStacks"],"Resource":"arn:aws:cloudformation:us-east-1:559681045665:stack/HumbleChuckSite/*"}]}
+      - name: Check existing recording access and stack settings
         run: |
-          actual_account="$(aws sts get-caller-identity --query Account --output text)"
-          if [[ "$actual_account" != "559681045665" || "${{ vars.AWS_ACCOUNT_ID }}" != "559681045665" ]]; then
-            echo "Refusing to deploy: expected personal AWS account 559681045665, got $actual_account."
-            exit 1
-          fi
-      - name: Ensure CDK is bootstrapped
-        run: >-
-          uv run npx --yes aws-cdk@2.1131.0 bootstrap
-          aws://${{ vars.AWS_ACCOUNT_ID }}/us-east-1
-          --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess
-      - name: Deploy site
-        run: >-
-          uv run npx --yes aws-cdk@2.1131.0 deploy HumbleChuckSite
-          --require-approval never
-          -c account=${{ vars.AWS_ACCOUNT_ID }}
-          -c region=us-east-1
-          -c enable_domain=${{ vars.ENABLE_DOMAIN || 'false' }}
-      - name: Upload the first demo once
-        run: uv run python scripts/seed_recording.py
+          aws s3api head-object --bucket humblechuck-recordings-559681045665-us-east-1 --key tracks/all-the-flowers.m4a --query VersionId || echo "FLOWERS existing read unavailable"
+          python - <<'PY'
+          import json, subprocess
+          def cf(action):
+              return json.loads(subprocess.check_output(['aws','cloudformation',action,'--stack-name','HumbleChuckSite','--output','json']))
+          stack=cf('describe-stacks')['Stacks'][0]
+          t=cf('get-template')['TemplateBody']
+          if isinstance(t,str): t=json.loads(t)
+          print("FLOWERS stack", stack['StackStatus'],stack.get('RoleARN'),len(json.dumps(t,separators=(',',':'))),list(t.get('Parameters',{})))
+          print("FLOWERS policies", [k for k,v in t['Resources'].items() if v['Type']=='AWS::S3::BucketPolicy'])
+          print("FLOWERS recording permission", 'all-the-flowers.m4a' in json.dumps(t))
+          PY

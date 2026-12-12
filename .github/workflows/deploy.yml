@@ -2,7 +2,7 @@ name: Replace Peace I Seek once
 on:
   push:
     branches: [main]
-    paths: ['recordings/peace-i-seek-demo-master.mp3']
+    paths: ['scripts/replace_peace_once.py']
 permissions:
   contents: read
   id-token: write
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   replace:
-    if: github.event.before == '7e6fc092c5dee2308a88c8f5d3ba709e4b8fc9d3'
+    if: github.event.before == '3948f30b3b3966aaffb1c14556626162f7524d73'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

@@ -14,9 +14,16 @@ etag = '"3401a87832b91b4f8bcffbe8c725bed2"'
 
 
 def s3(operation, options=None, output=None):
-    params = {"Bucket": bucket, "Key": key, "ExpectedBucketOwner": "559681045665"}
-    params.update(options or {})
-    cmd = ["aws", "s3api", operation, "--output", "json", "--cli-input-json", json.dumps(params)]
+    cmd = ["aws", "s3api", operation, "--output", "json", "--bucket", bucket,
+           "--key", key, "--expected-bucket-owner", "559681045665"]
+    flags = {"CacheControl":"--cache-control", "ContentType":"--content-type",
+             "Metadata":"--metadata", "ServerSideEncryption":"--server-side-encryption",
+             "ContentDisposition":"--content-disposition", "ContentLanguage":"--content-language",
+             "ContentEncoding":"--content-encoding", "Expires":"--expires", "StorageClass":"--storage-class",
+             "WebsiteRedirectLocation":"--website-redirect-location", "IfMatch":"--if-match",
+             "ChecksumSHA256":"--checksum-sha256"}
+    for name, value in (options or {}).items():
+        cmd.extend([flags[name], json.dumps(value) if name == "Metadata" else value])
     if operation == "put-object":
         cmd.extend(["--body", str(source)])
     if output:

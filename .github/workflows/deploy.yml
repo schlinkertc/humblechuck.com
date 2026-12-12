@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   recording:
-    if: github.event.before == '3946f6bb1d83293a15b16c807bef854b2bd7a2ed' && github.run_attempt == 1
+    if: github.event.before == '9a1b406878e80668c29dbde5bee41c3777594393' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -25,18 +25,9 @@ jobs:
           aws-region: us-east-1
           allowed-account-ids: '559681045665'
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject"],"Resource":"arn:aws:s3:::humblechuck-recordings-559681045665-us-east-1/tracks/all-the-flowers.m4a"},{"Effect":"Allow","Action":["cloudformation:GetTemplate","cloudformation:DescribeStacks"],"Resource":"arn:aws:cloudformation:us-east-1:559681045665:stack/HumbleChuckSite/*"}]}
-      - name: Check existing recording access and stack settings
-        run: |
-          aws s3api head-object --bucket humblechuck-recordings-559681045665-us-east-1 --key tracks/all-the-flowers.m4a --query VersionId || echo "FLOWERS existing read unavailable"
-          python - <<'PY'
-          import json, subprocess
-          def cf(action):
-              return json.loads(subprocess.check_output(['aws','cloudformation',action,'--stack-name','HumbleChuckSite','--output','json']))
-          stack=cf('describe-stacks')['Stacks'][0]
-          t=cf('get-template')['TemplateBody']
-          if isinstance(t,str): t=json.loads(t)
-          print("FLOWERS stack", stack['StackStatus'],stack.get('RoleARN'),len(json.dumps(t,separators=(',',':'))),list(t.get('Parameters',{})))
-          print("FLOWERS policies", [k for k,v in t['Resources'].items() if v['Type']=='AWS::S3::BucketPolicy'])
-          print("FLOWERS recording permission", 'all-the-flowers.m4a' in json.dumps(t))
-          PY
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],"Resource":"arn:aws:s3:::humblechuck-recordings-559681045665-us-east-1/tracks/all-the-flowers.m4a"},{"Effect":"Allow","Action":["cloudformation:GetTemplate","cloudformation:DescribeStacks"],"Resource":"arn:aws:cloudformation:us-east-1:559681045665:stack/HumbleChuckSite/*"},{"Effect":"Allow","Action":"sts:AssumeRole","Resource":"arn:aws:iam::559681045665:role/cdk-hnb659fds-deploy-role-559681045665-us-east-1"}]}
+      - name: Check policy-only change, grant this run access for 15 minutes, replace and verify
+        run: python3 scripts/flowers_access.py
+      - name: Restore the exact prior bucket policy and check removal
+        if: always()
+        run: python3 scripts/flowers_access.py restore
